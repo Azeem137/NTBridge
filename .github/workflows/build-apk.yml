@@ -3,7 +3,11 @@ name: Build NTBridge APK
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   native-tests:
@@ -68,12 +72,33 @@ jobs:
             --out "$SIGNED" \
             "$UNSIGNED"
           rm -f /tmp/ntbridge-ci.jks
-          ls -lh "$SIGNED"
+          sha256sum "$SIGNED" > "${SIGNED}.sha256"
+          ls -lh "$SIGNED" "${SIGNED}.sha256"
+          cat "${SIGNED}.sha256"
           "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools/35.0.0/apksigner" verify --verbose "$SIGNED"
 
       - name: Upload NTBridge ARM64 APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: NTBridge-arm64-release-apk
-          path: NTBridge-arm64-release.apk
+          path: |
+            NTBridge-arm64-release.apk
+            NTBridge-arm64-release.apk.sha256
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" NTBridge-arm64-release.apk NTBridge-arm64-release.apk.sha256 --clobber
+          else
+            gh release create "$TAG" \
+              NTBridge-arm64-release.apk \
+              NTBridge-arm64-release.apk.sha256 \
+              --title "NTBridge ${TAG} (ARM64)" \
+              --notes-file .github/release-notes.md \
+              --latest
+          fi
